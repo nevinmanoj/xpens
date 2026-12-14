@@ -61,9 +61,12 @@ class _BillSplitMainState extends State<BillSplitMain>
           indicatorSize: TabBarIndicatorSize.tab,
           labelColor: secondaryAppColor,
           unselectedLabelColor: Colors.white70,
-          tabs: const [
-            Tab(text: "Items"),
-            Tab(text: "People"),
+          tabs: [
+            const Tab(text: "Items"),
+            Tab(
+                text: bill.people.isEmpty
+                    ? "People"
+                    : "People (${bill.people.length})"),
           ],
         ),
       ),

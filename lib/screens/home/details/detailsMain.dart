@@ -7,6 +7,7 @@ import 'package:xpens/screens/home/listx/listStream/listStream.dart'
 import 'package:xpens/services/providers/UserInfoProvider.dart';
 import 'package:xpens/shared/constants.dart';
 import 'package:xpens/shared/dataModals/enums/Period.dart';
+import 'package:xpens/shared/utils/swipeStep.dart';
 
 import 'analyzePeriod.dart';
 import 'breakdown.dart';
@@ -168,13 +169,37 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _PeriodBar extends StatelessWidget {
+/// Day … Year chips, then ‹ title ›. Swiping the title row right goes to
+/// the previous period, left to the next (not past the current one).
+class _PeriodBar extends StatefulWidget {
   final AnalyzePeriod period;
   final ValueChanged<AnalyzePeriod> onChanged;
   const _PeriodBar({required this.period, required this.onChanged});
 
   @override
+  State<_PeriodBar> createState() => _PeriodBarState();
+}
+
+class _PeriodBarState extends State<_PeriodBar> {
+  // Which way the title slides: 1 = to the right, -1 = to the left, 0 = fade.
+  int _slide = 0;
+
+  @override
+  void didUpdateWidget(covariant _PeriodBar old) {
+    super.didUpdateWidget(old);
+    // An earlier period slides the title right, a later one left; arrows,
+    // swipes and chart taps all animate the same way.
+    _slide = old.period.mode == widget.period.mode
+        ? (old.period.offset - widget.period.offset).sign
+        : 0;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final period = widget.period;
+    final onChanged = widget.onChanged;
+    void back() => onChanged(period.previous);
+    final forward = period.canGoNext ? () => onChanged(period.next) : null;
     return Container(
       color: Colors.white,
       child: Column(
@@ -210,36 +235,46 @@ class _PeriodBar extends StatelessWidget {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: "Previous",
-                  icon: const Icon(Icons.chevron_left),
-                  onPressed: () => onChanged(period.previous),
-                ),
-                Expanded(
-                  child: GestureDetector(
-                    // Tap the title to jump back to the current period.
-                    onTap: period.offset == 0
-                        ? null
-                        : () => onChanged(AnalyzePeriod(period.mode, 0)),
-                    child: Text(
-                      period.title,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w600),
+          SwipeStep(
+            onBack: back,
+            onForward: forward,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: "Previous",
+                    icon: const Icon(Icons.chevron_left),
+                    onPressed: back,
+                  ),
+                  Expanded(
+                    child: GestureDetector(
+                      // Tap the title to jump back to the current period.
+                      onTap: period.offset == 0
+                          ? null
+                          : () => onChanged(AnalyzePeriod(period.mode, 0)),
+                      child: SlideSwitcher(
+                        direction: _slide,
+                        alignment: Alignment.center,
+                        child: Text(
+                          period.title,
+                          key: ValueKey("${period.mode}/${period.offset}"),
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w600),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                IconButton(
-                  tooltip: "Next",
-                  icon: const Icon(Icons.chevron_right),
-                  onPressed:
-                      period.canGoNext ? () => onChanged(period.next) : null,
-                ),
-              ],
+                  IconButton(
+                    tooltip: "Next",
+                    icon: const Icon(Icons.chevron_right),
+                    onPressed: forward,
+                  ),
+                ],
+              ),
             ),
           ),
           const Divider(height: 1),

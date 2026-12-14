@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:xpens/shared/constants.dart';
 import 'package:xpens/shared/utils/filterFunction.dart';
+import 'package:xpens/shared/utils/swipeStep.dart';
 
 /// Shared building blocks for the Expense and Points forms.
 
@@ -431,44 +432,22 @@ class DateTimeRow extends StatelessWidget {
         child: child!,
       );
 
-  static String _dateLabel(DateTime? d) {
-    if (d == null) return "Day of adding";
-    final today = DateUtils.dateOnly(DateTime.now());
-    final diff = today.difference(DateUtils.dateOnly(d)).inDays;
-    if (diff == 0) return "Today";
-    if (diff == 1) return "Yesterday";
-    if (d.year == today.year) return DateFormat("EEE, d MMM").format(d);
-    return DateFormat.yMMMd().format(d);
-  }
-
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
         Expanded(
-          child: _PickerTile(
-            icon: Icons.calendar_today_outlined,
-            label: _dateLabel(date),
-            onClear: allowNoDate && date != null
-                ? () => onDateChanged(null)
-                : null,
-            onTap: () async {
-              final picked = await showDatePicker(
-                context: context,
-                initialDate: date ?? DateTime.now(),
-                firstDate: DateTime(2019),
-                lastDate: DateTime(2030),
-                builder: _pickerTheme,
-              );
-              if (picked != null) onDateChanged(picked);
-            },
+          child: _DateTile(
+            date: date,
+            allowNoDate: allowNoDate,
+            onDateChanged: onDateChanged,
           ),
         ),
         const SizedBox(width: 10),
         Expanded(
           child: _PickerTile(
             icon: Icons.schedule,
-            label: time.format(context),
+            label: _tileText(time.format(context)),
             onTap: () async {
               final picked = await showTimePicker(
                 context: context,
@@ -484,9 +463,101 @@ class DateTimeRow extends StatelessWidget {
   }
 }
 
+Widget _tileText(String text, {Key? key}) => Text(text,
+    key: key,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: const TextStyle(fontSize: 15));
+
+/// Date tile: tap opens the picker; swipe right goes back a day, swipe left
+/// goes forward a day (never past today).
+class _DateTile extends StatefulWidget {
+  final DateTime? date;
+  final bool allowNoDate;
+  final ValueChanged<DateTime?> onDateChanged;
+
+  const _DateTile({
+    required this.date,
+    required this.allowNoDate,
+    required this.onDateChanged,
+  });
+
+  @override
+  State<_DateTile> createState() => _DateTileState();
+}
+
+class _DateTileState extends State<_DateTile> {
+  // Which way the label slides: 1 = to the right, -1 = to the left, 0 = fade.
+  int _slide = 0;
+
+  @override
+  void didUpdateWidget(covariant _DateTile old) {
+    super.didUpdateWidget(old);
+    // An earlier date slides the label right, a later one left.
+    final a = old.date, b = widget.date;
+    _slide = a == null || b == null ? 0 : a.compareTo(b).sign;
+  }
+
+  DateTime get _today => DateUtils.dateOnly(DateTime.now());
+
+  /// [date] moved by [days], or null if that would leave the allowed range.
+  DateTime? _shifted(int days) {
+    final base = DateUtils.dateOnly(widget.date ?? _today);
+    final next = DateTime(base.year, base.month, base.day + days);
+    if (next.isAfter(_today) || next.isBefore(DateTime(2019))) return null;
+    return next;
+  }
+
+  VoidCallback? _step(int days) {
+    final next = _shifted(days);
+    return next == null ? null : () => widget.onDateChanged(next);
+  }
+
+  static String _label(DateTime? d) {
+    if (d == null) return "Day of adding";
+    final today = DateUtils.dateOnly(DateTime.now());
+    final diff = today.difference(DateUtils.dateOnly(d)).inDays;
+    if (diff == 0) return "Today";
+    if (diff == 1) return "Yesterday";
+    if (d.year == today.year) return DateFormat("EEE, d MMM").format(d);
+    return DateFormat.yMMMd().format(d);
+  }
+
+  Future<void> _pick() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: widget.date ?? DateTime.now(),
+      firstDate: DateTime(2019),
+      lastDate: DateTime(2030),
+      builder: DateTimeRow._pickerTheme,
+    );
+    if (picked != null) widget.onDateChanged(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = _label(widget.date);
+    return SwipeStep(
+      onBack: _step(-1),
+      onForward: _step(1),
+      child: _PickerTile(
+        icon: Icons.calendar_today_outlined,
+        label: SlideSwitcher(
+          direction: _slide,
+          child: _tileText(label, key: ValueKey(label)),
+        ),
+        onClear: widget.allowNoDate && widget.date != null
+            ? () => widget.onDateChanged(null)
+            : null,
+        onTap: _pick,
+      ),
+    );
+  }
+}
+
 class _PickerTile extends StatelessWidget {
   final IconData icon;
-  final String label;
+  final Widget label;
   final VoidCallback onTap;
   final VoidCallback? onClear;
 
@@ -512,12 +583,7 @@ class _PickerTile extends StatelessWidget {
               const SizedBox(width: 14),
               Icon(icon, size: 18, color: Colors.black54),
               const SizedBox(width: 10),
-              Expanded(
-                child: Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15)),
-              ),
+              Expanded(child: label),
               if (onClear != null)
                 IconButton(
                   tooltip: "Clear date",
